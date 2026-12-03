@@ -61,7 +61,7 @@ Cada ocorrência aparece como anotação na linha: erro se for corrigível, avis
 
 A Action vem do mirror público [joaommota-labs/pt-pt-lint](https://github.com/joaommota-labs/pt-pt-lint), por isso serve repositórios públicos e privados. O workflow **pt-pt-lint tag** (Actions → Run workflow) corre os testes do pacote e copia-o para o mirror. Depois move a tag `v1`. Assim, uma alteração na `main` não chega a todos os repositórios ao mesmo tempo. Uma alteração incompatível publica-se numa tag `v2` nova.
 
-Cada publicação cria também uma tag fixa, `v1-<sha curto>`, com o commit deste repositório. Quem quiser fixar a versão usa essa tag na Action e no `ref` do Lefthook. Não uses um SHA no `ref`: o Lefthook não o consegue clonar, sai com sucesso e o hook deixa de correr.
+O workflow só publica a partir da `main`. Cada publicação cria também uma tag fixa, `v1-<sha curto>`, com o commit deste repositório. Quem quiser fixar a versão usa essa tag na Action e no `ref` do Lefthook. Não uses um SHA no `ref`: o Lefthook não o consegue clonar, sai com sucesso e o hook deixa de correr.
 
 ## Lefthook
 

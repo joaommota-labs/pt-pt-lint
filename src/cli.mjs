@@ -18,6 +18,7 @@ Opções:
   --stdin-path <path>   Caminho que define o tipo de ficheiro do texto lido com --stdin
   --hook <evento>       pre-tool-use | stop: hook do Claude Code (JSON na entrada padrão)
   -h, --help            Mostra esta ajuda
+  --                    O que vem a seguir são caminhos tomados à letra, mesmo começados por «-»
 
 Configuração: .pt-pt-lint.json com {"allow": [...], "disable": [...], "ignore": [...]}.
 `
@@ -32,7 +33,7 @@ export async function readStdin(stream) {
 }
 
 function parse(argv) {
-  const options = {fix: false, strict: false, stdin: false, paths: []}
+  const options = {fix: false, strict: false, stdin: false, literal: false, paths: []}
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     if (arg === '--fix') options.fix = true
@@ -42,7 +43,11 @@ function parse(argv) {
     else if (arg === '--stdin-path') options.stdinPath = argv[++i]
     else if (arg === '--hook') options.hook = argv[++i]
     else if (arg === '-h' || arg === '--help') options.help = true
-    else if (arg.startsWith('-')) return {error: `Opção desconhecida: ${arg}`}
+    else if (arg === '--') {
+      options.literal = true
+      options.paths.push(...argv.slice(i + 1))
+      break
+    } else if (arg.startsWith('-')) return {error: `Opção desconhecida: ${arg}`}
     else options.paths.push(arg)
   }
   return options
@@ -123,7 +128,7 @@ export async function run(argv, io) {
     for (const f of lintText(await stdin(), {path: options.stdinPath, config}))
       results.push({file, ...f})
   } else {
-    for (const file of listFiles(cwd, options.paths, config)) {
+    for (const file of listFiles(cwd, options.paths, config, {literal: options.literal})) {
       const absolute = path.join(cwd, file)
       let text = readFileSync(absolute, 'utf8')
       if (options.fix) {

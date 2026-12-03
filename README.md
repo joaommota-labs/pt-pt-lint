@@ -18,6 +18,8 @@ pnpm exec pt-pt-lint --fix      # corrige o que é inequívoco
 pnpm exec pt-pt-lint --strict   # falha também com o que é para rever
 ```
 
+Depois de `--`, os caminhos são tomados à letra: um nome como `-notas.md` não é lido como opção e `a[bc].md` não é lido como padrão do Git.
+
 Sai com 1 quando há ocorrências corrigíveis (ou qualquer uma, com `--strict`), com 2 em erros de uso.
 
 ## Configuração
@@ -77,7 +79,7 @@ Com o pacote instalado:
 pre-commit:
   commands:
     pt-pt:
-      run: pnpm exec pt-pt-lint --fix {staged_files}
+      run: pnpm exec pt-pt-lint --fix -- {staged_files}
       stage_fixed: true
 ```
 

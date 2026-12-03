@@ -98,6 +98,14 @@ describe('listFiles', () => {
     expect(listFiles(root, ['a.md', 'missing.md'], {ignore: []})).toEqual(['a.md'])
   })
 
+  it('takes the paths literally on request, and as git patterns otherwise', () => {
+    const root = tree({'a[bc].md': 'x', 'ab.md': 'x'})
+    spawnSync('git', ['init', '-q'], {cwd: root})
+    spawnSync('git', ['add', '-A'], {cwd: root})
+    expect(listFiles(root, ['a[bc].md'], {ignore: []}, {literal: true})).toEqual(['a[bc].md'])
+    expect(listFiles(root, ['*.md'], {ignore: []}).sort()).toEqual(['a[bc].md', 'ab.md'])
+  })
+
   it('asks git in several calls when the paths would overflow one command line', () => {
     const root = tree({'a.md': 'x', 'docs/b.md': 'x', 'untracked.md': 'x'})
     spawnSync('git', ['init', '-q'], {cwd: root})

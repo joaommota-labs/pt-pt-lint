@@ -9,7 +9,8 @@ const names = output => output.split('\0').filter(Boolean)
  *
  * The file list never reaches git as arguments: a merge commit stages thousands of files and
  * Windows refuses a command line over 32,767 characters (`spawnSync git ENAMETOOLONG`). Git
- * lists the changes itself and receives the paths to stage through stdin.
+ * lists the changes itself and receives the paths to stage through stdin. Staged names are
+ * always taken literally: they may look like an option (`-notes.md`) or a pattern (`a[bc].md`).
  *
  * @param {Parameters<typeof runCli>[1]} io
  * @param {{git?: (args: string[], input?: string) => string, run?: typeof runCli}} [options]
@@ -34,12 +35,12 @@ export async function fixStaged(io, options = {}) {
     names(git(['diff', '--name-only', '-z'])).filter(file => isStaged.has(file))
 
   const unstagedBefore = new Set(unstaged())
-  const code = await run(['--fix', ...staged], io)
+  const code = await run(['--fix', '--', ...staged], io)
   // Stage only what the fix changed; changes that were already outside the index stay outside.
   const fixed = unstaged().filter(file => !unstagedBefore.has(file))
   if (fixed.length > 0) {
     git(
-      ['add', '--pathspec-from-file=-', '--pathspec-file-nul'],
+      ['--literal-pathspecs', 'add', '--pathspec-from-file=-', '--pathspec-file-nul'],
       fixed.map(file => `${file}\0`).join(''),
     )
   }

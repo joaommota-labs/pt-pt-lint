@@ -72,14 +72,16 @@ function chunkByLength(paths) {
  * @param {string} root
  * @param {string[]} paths limit to these files or folders
  * @param {{ignore: string[], root?: string}} config
- * @param {{spawn?: typeof spawnSync}} [options]
+ * @param {{spawn?: typeof spawnSync, literal?: boolean}} [options] `literal`: the paths are names,
+ *   never Git patterns (as a pattern, `a[bc].md` also matches `ab.md`)
  */
 export function listFiles(root, paths, config, options = {}) {
   const spawn = options.spawn ?? spawnSync
+  const global = options.literal ? ['--literal-pathspecs'] : []
   let files = []
   const tracked = new Set()
   const inGit = chunkByLength(paths).every(chunk => {
-    const git = spawn('git', ['ls-files', '-z', '--', ...chunk], {
+    const git = spawn('git', [...global, 'ls-files', '-z', '--', ...chunk], {
       cwd: root,
       encoding: 'utf8',
       maxBuffer: 256 * 1024 * 1024,

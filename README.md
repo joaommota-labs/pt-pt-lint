@@ -18,7 +18,7 @@ pnpm exec pt-pt-lint --fix      # corrige o que é inequívoco
 pnpm exec pt-pt-lint --strict   # falha também com o que é para rever
 ```
 
-Depois de `--`, os caminhos são tomados à letra: um nome como `-notas.md` não é lido como opção e `a[bc].md` não é lido como padrão do Git.
+Depois de `--`, os caminhos são tomados à letra: um nome como `-notas.md` não é lido como opção e `a[bc].md` não é lido como padrão do Git. No PowerShell, usa `pnpm.cmd exec`, porque o `pnpm.ps1` retira o `--`.
 
 Sai com 1 quando há ocorrências corrigíveis (ou qualquer uma, com `--strict`), com 2 em erros de uso.
 
@@ -73,15 +73,16 @@ remotes:
       - lefthook-remote.yml
 ```
 
-Com o pacote instalado:
+Com o pacote instalado, o hook só verifica e falha se houver algo corrigível. Nesse caso, corrige no editor as linhas indicadas, revê as alterações, volta a pô-las em stage e repete o commit.
 
 ```yaml
 pre-commit:
   commands:
     pt-pt:
-      run: pnpm exec pt-pt-lint --fix -- {staged_files}
-      stage_fixed: true
+      run: pnpm exec pt-pt-lint -- {staged_files}
 ```
+
+Não juntes `--fix` com `stage_fixed: true`: o Lefthook volta a pôr os nomes em stage como padrões do Git, e `a[bc].md` arrasta as alterações por acabar de `ab.md`. Para corrigir no próprio commit, usa o remote acima.
 
 ## Hooks do Claude Code
 

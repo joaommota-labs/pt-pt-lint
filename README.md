@@ -20,7 +20,7 @@ pnpm exec pt-pt-lint --strict   # falha também com o que é para rever
 
 Depois de `--`, os caminhos são tomados à letra: um nome como `-notas.md` não é lido como opção e `a[bc].md` não é lido como padrão do Git. No PowerShell, usa `pnpm.cmd exec`, porque o `pnpm.ps1` retira o `--`.
 
-Sai com 1 quando há ocorrências corrigíveis (ou qualquer uma, com `--strict`), com 2 em erros de uso.
+Sai com 1 quando há ocorrências corrigíveis (ou qualquer uma, com `--strict`), com 2 em erros de uso. Um caminho ou padrão indicado que não corresponda a nenhum ficheiro (num repositório Git, a nenhum ficheiro seguido) é um erro de uso, e nada é verificado.
 
 ## Configuração
 
@@ -61,7 +61,9 @@ Cada ocorrência aparece como anotação na linha: erro se for corrigível, avis
 
 A Action vem do mirror público [joaommota-labs/pt-pt-lint](https://github.com/joaommota-labs/pt-pt-lint), por isso serve repositórios públicos e privados. O workflow **pt-pt-lint tag** (Actions → Run workflow) corre os testes do pacote e copia-o para o mirror. Depois move a tag `v1`. Assim, uma alteração na `main` não chega a todos os repositórios ao mesmo tempo. Uma alteração incompatível publica-se numa tag `v2` nova.
 
-O workflow só publica a partir da `main`. Cada publicação cria também uma tag fixa, `v1-<sha curto>`, com o commit deste repositório. Quem quiser fixar a versão usa essa tag na Action e no `ref` do Lefthook. Não uses um SHA no `ref`: o Lefthook não o consegue clonar, sai com sucesso e o hook deixa de correr.
+O workflow só publica a partir da `main`, e recusa publicar um commit anterior ao que a `v1` já publica. Cada publicação cria também uma tag fixa, `v1-<sha curto>`, com o commit deste repositório. O mirror tem uma regra que impede mover ou apagar essas tags. Quem quiser fixar a versão usa uma delas na Action e no `ref` do Lefthook. Não uses um SHA no `ref`: o Lefthook não o consegue clonar, sai com sucesso e o hook deixa de correr.
+
+O input `args` da Action é separado por espaços ou linhas. A shell não interpreta o valor: a Action falha se encontrar aspas, `$`, `~`, chavetas, crases ou barras invertidas, e um caminho com espaços não pode ir em `args`. Um padrão como `docs/*.md` é lido pelo Git como _pathspec_, em que `*` também atravessa pastas. Precisa de um checkout com Git: sem repositório, não corresponde a nada e o passo falha.
 
 ## Lefthook
 

@@ -200,6 +200,31 @@ describe('run', () => {
     expect(result.out).toContain('pt.json:1:8  «Salvar» → «Guardar»')
   })
 
+  it('fails when an explicit path matches no file, instead of passing without checking', async () => {
+    const root = tree({'a.md': 'O usuário não abriu a tela.\n'})
+    // `--strict # whole repo` reaches the CLI as paths when nothing evaluates it as shell.
+    const result = await cli(['--fix', 'a.md', '#', 'missing.md'], {cwd: root})
+    expect(result.code).toBe(2)
+    expect(result.out).toBe('')
+    expect(result.err).toContain('missing.md')
+    expect(result.err).toContain('#')
+    expect(readFileSync(path.join(root, 'a.md'), 'utf8')).toBe('O usuário não abriu a tela.\n')
+  })
+
+  it('fails on paths and patterns that match nothing Git tracks', async () => {
+    const root = tree({'a.md': 'Não há problemas.\n', 'new.md': 'x', 'pnpm-lock.yaml': 'x'})
+    spawnSync('git', ['init', '-q'], {cwd: root})
+    spawnSync('git', ['add', 'a.md', 'pnpm-lock.yaml'], {cwd: root})
+    for (const argv of [['new.md'], ['a.md', 'docs'], ['*.txt'], ['--', 'a.md', '*.md']]) {
+      const result = await cli(argv, {cwd: root})
+      expect(result.code, argv.join(' ')).toBe(2)
+      expect(result.err).toContain(argv.at(-1))
+    }
+    // A match that the linter then skips (ignored or unsupported) still counts as a match.
+    for (const argv of [['*.md'], ['a.md', 'pnpm-lock.yaml'], ['.', 'a.md', 'a.md'], []])
+      expect((await cli(argv, {cwd: root})).code, argv.join(' ')).toBe(0)
+  })
+
   it('lints unnamed standard input and reads streams', async () => {
     const result = await cli(['--stdin'], {stdin: async () => 'O usuário não.'})
     expect(result.out).toContain('<stdin>:1:3')

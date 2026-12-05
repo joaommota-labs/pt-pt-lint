@@ -2,7 +2,7 @@ name: pt-PT lint
 description: Verifica português europeu (AO90) e anota o vocabulário e a grafia do Brasil ou anteriores ao Acordo.
 inputs:
   args:
-    description: Argumentos para o pt-pt-lint (por exemplo --strict ou caminhos).
+    description: Argumentos para o pt-pt-lint (por exemplo --strict ou caminhos), separados por espaços ou linhas. Não aceita sintaxe da shell (aspas, variáveis, til ou chavetas); os padrões são pathspecs do Git.
     required: false
     default: ""
 runs:
@@ -14,4 +14,16 @@ runs:
         # Não depende do gestor de pacotes do repositório que chama a Action.
         package-manager-cache: false
     - shell: bash
-      run: node "$GITHUB_ACTION_PATH/bin/pt-pt-lint.mjs" --format github ${{ inputs.args }}
+      env:
+        PT_PT_LINT_ARGS: ${{ inputs.args }}
+      # O valor chega como dados: é separado sem a shell o avaliar nem expandir padrões.
+      run: |
+        # Sintaxe da shell chegaria literal, não encontraria ficheiros e passaria em branco.
+        case "$PT_PT_LINT_ARGS" in
+          *\"* | *\'* | *\$* | *\`* | *\\* | *\{* | *\}* | *'~'*)
+            echo "::error::O input args não interpreta a sintaxe da shell: escreve os argumentos sem aspas, cifrões, til, chavetas, crases ou barras invertidas." >&2
+            exit 2
+            ;;
+        esac
+        read -r -d '' -a args <<< "$PT_PT_LINT_ARGS" || true
+        node "$GITHUB_ACTION_PATH/bin/pt-pt-lint.mjs" --format github "${args[@]}"

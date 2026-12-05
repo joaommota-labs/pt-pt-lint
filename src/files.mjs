@@ -72,26 +72,36 @@ function chunkByLength(paths) {
  * @param {string} root
  * @param {string[]} paths limit to these files or folders
  * @param {{ignore: string[], root?: string}} config
- * @param {{spawn?: typeof spawnSync, literal?: boolean}} [options] `literal`: the paths are names,
- *   never Git patterns (as a pattern, `a[bc].md` also matches `ab.md`)
+ * @param {{spawn?: typeof spawnSync, literal?: boolean, onUnmatched?: (reason: string) => void}} [options]
+ *   `literal`: the paths are names, never Git patterns (as a pattern, `a[bc].md` also matches
+ *   `ab.md`); `onUnmatched`: told about paths that match no file, which are otherwise skipped
  */
 export function listFiles(root, paths, config, options = {}) {
   const spawn = options.spawn ?? spawnSync
   const global = options.literal ? ['--literal-pathspecs'] : []
+  const strict = options.onUnmatched !== undefined
   let files = []
   const tracked = new Set()
+  let unmatched = []
   const inGit = chunkByLength(paths).every(chunk => {
-    const git = spawn('git', [...global, 'ls-files', '-z', '--', ...chunk], {
+    const check = strict && chunk.length > 0 ? ['--error-unmatch'] : []
+    const git = spawn('git', [...global, 'ls-files', ...check, '-z', '--', ...chunk], {
       cwd: root,
       encoding: 'utf8',
       maxBuffer: 256 * 1024 * 1024,
     })
-    if (git.status !== 0) return false
+    // With --error-unmatch git exits 1 when a path matches nothing, and says which one.
+    if (git.status === 1 && check.length > 0) unmatched.push(git.stderr.trim())
+    else if (git.status !== 0) return false
     for (const file of git.stdout.split('\0')) if (file) tracked.add(file)
     return true
   })
   if (inGit) files = [...tracked]
-  else for (const target of paths.length > 0 ? paths : ['']) walk(root, target, files)
+  else {
+    unmatched = paths.filter(target => !existsSync(path.join(root, target)))
+    for (const target of paths.length > 0 ? paths : ['']) walk(root, target, files)
+  }
+  for (const reason of unmatched) options.onUnmatched?.(reason)
   const configRoot = config.root ?? root
   return files.filter(file => {
     const ext = file.slice(file.lastIndexOf('.') + 1).toLowerCase()

@@ -128,7 +128,19 @@ export async function run(argv, io) {
     for (const f of lintText(await stdin(), {path: options.stdinPath, config}))
       results.push({file, ...f})
   } else {
-    for (const file of listFiles(cwd, options.paths, config, {literal: options.literal})) {
+    const unmatched = []
+    const files = listFiles(cwd, options.paths, config, {
+      literal: options.literal,
+      onUnmatched: reason => unmatched.push(reason),
+    })
+    // A mistyped path, or shell syntax nothing evaluated, would otherwise pass without checking.
+    if (unmatched.length > 0) {
+      writeErr(
+        `pt-pt-lint: há caminhos sem nenhum ficheiro correspondente (num repositório Git só contam os ficheiros seguidos). Nada foi verificado.\n${unmatched.join('\n')}\n`,
+      )
+      return 2
+    }
+    for (const file of files) {
       const absolute = path.join(cwd, file)
       let text = readFileSync(absolute, 'utf8')
       if (options.fix) {

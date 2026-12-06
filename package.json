@@ -1,6 +1,6 @@
 {
   "name": "@joaommotawork/pt-pt-lint",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Verifica e corrige português do Brasil e grafia anterior ao AO90 em texto pt-PT: CLI, hooks do Claude Code e GitHub Action.",
   "license": "UNLICENSED",
   "type": "module",

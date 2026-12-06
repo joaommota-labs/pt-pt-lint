@@ -1,5 +1,12 @@
 # @joaommotawork/pt-pt-lint
 
+## 0.1.1
+
+### Patch Changes
+
+- b08b2af: The GitHub Action no longer evaluates its `args` input as shell script: it is split on spaces and new lines, with no shell expansion (patterns are Git pathspecs), and shell syntax such as quotes, `$`, `~` or braces makes the step fail. The CLI now exits with 2 when a given path or pattern matches no file (in a Git repository, no tracked file), instead of reporting success without checking anything. The mirror publication refuses to move the moving tag back to an older commit or onto content that differs from the existing fixed tag.
+- 958ae03: The pre-commit script now fails when the commit would still take text with fixable forms: a file with other unstaged changes, or a `git commit <file>`, where it fixes the file and asks you to commit again. It leaves staged symlinks alone and also checks a symlink that became a file. `--fix` never writes through a symlink or a linked folder; it still checks those files and says so when they need a fix.
+
 ## 0.1.0
 
 ### Minor Changes

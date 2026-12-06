@@ -22,6 +22,8 @@ Depois de `--`, os caminhos são tomados à letra: um nome como `-notas.md` não
 
 Sai com 1 quando há ocorrências corrigíveis (ou qualquer uma, com `--strict`), com 2 em erros de uso. Um caminho ou padrão indicado que não corresponda a nenhum ficheiro (num repositório Git, a nenhum ficheiro seguido) é um erro de uso, e nada é verificado.
 
+O `--fix` não escreve através de ligações simbólicas, para ficheiros ou pastas. Se o destino continuar com formas corrigíveis, o comando falha e indica o ficheiro.
+
 ## Configuração
 
 `.pt-pt-lint.json` na raiz do repositório:
@@ -77,7 +79,9 @@ remotes:
       - lefthook-remote.yml
 ```
 
-Com o pacote instalado, o hook só verifica e falha se houver algo corrigível. Nesse caso, corrige no editor as linhas indicadas, revê as alterações, volta a pô-las em stage e repete o commit.
+O script também falha quando um ficheiro com alterações fora do stage ainda tem em stage formas corrigíveis (o Lefthook esconde essas alterações, mas outros gestores de hooks não) e quando corrige num `git commit <ficheiro>`, caso em que basta rever e repetir o commit. O script ignora as ligações simbólicas em stage.
+
+Com o pacote instalado, o hook só verifica e falha se houver algo corrigível. Nesse caso, corrige no editor as linhas indicadas, revê as alterações, volta a pô-las em stage e repete o commit. Usa `git --literal-pathspecs add` (ou `add -p`, para pôr em stage só uma parte): sem essa opção, `git add 'a[bc].md'` também apanha `ab.md`.
 
 ```yaml
 pre-commit:

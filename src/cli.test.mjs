@@ -1,6 +1,6 @@
 // pt-pt-lint-disable-file: fixtures quote Brazilian forms on purpose.
 import {spawnSync} from 'node:child_process'
-import {readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {readFileSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
 import path from 'node:path'
 import {Readable} from 'node:stream'
 import {afterEach, describe, expect, it} from 'vitest'
@@ -251,6 +251,62 @@ describe('run', () => {
     const result = await cli(['--hook', 'pre-tool-use'], {stdin: async () => input})
     expect(result).toEqual({code: 0, out: '', err: ''})
     expect((await cli(['--hook', 'nope'], {stdin: async () => '{}'})).code).toBe(2)
+  })
+
+  // File symlinks need a privilege some Windows accounts lack; CI always has it.
+  const fileSymlink = (target, link, context) => {
+    try {
+      symlinkSync(target, link, 'file')
+    } catch (error) {
+      if (error.code !== 'EPERM') throw error
+      context.skip()
+    }
+  }
+  const gitAdd = (root, ...files) => {
+    spawnSync('git', ['init', '-q'], {cwd: root})
+    spawnSync('git', ['-c', 'core.symlinks=true', 'add', ...files], {cwd: root})
+  }
+
+  it('reports, but never writes through, a symlink with --fix', async context => {
+    const text = 'O usuário não abriu.'
+    const outside = tree({'target.md': text})
+    const root = tree({'a.md': 'Não há nada.'})
+    fileSymlink(path.join(outside, 'target.md'), path.join(root, 'link.md'), context)
+    gitAdd(root, 'a.md', 'link.md')
+
+    const result = await cli(['--fix'], {cwd: root})
+
+    expect(result.code).toBe(1)
+    expect(result.out).toContain('link.md:1:3')
+    expect(result.err).toContain('link.md: o --fix não escreve através de ligações')
+    expect(readFileSync(path.join(outside, 'target.md'), 'utf8')).toBe(text)
+  })
+
+  it('checks a link after fixing the file it points to', async context => {
+    const root = tree({'b.md': 'O usuário não abriu.'})
+    fileSymlink('b.md', path.join(root, 'a.md'), context)
+    gitAdd(root, 'a.md', 'b.md')
+
+    const result = await cli(['--fix'], {cwd: root})
+
+    expect(result.code).toBe(0)
+    expect(result.err).toBe('')
+    expect(readFileSync(path.join(root, 'b.md'), 'utf8')).toBe('O utilizador não abriu.')
+  })
+
+  // A junction needs no privilege on Windows; elsewhere it is an ordinary directory symlink.
+  it('never writes through a linked folder with --fix', async () => {
+    const text = 'O usuário não abriu.'
+    const outside = tree({'keep.md': 'Não há nada.'})
+    const root = tree({'docs/a.md': text})
+    gitAdd(root, 'docs/a.md')
+    const moved = path.join(outside, 'docs')
+    renameSync(path.join(root, 'docs'), moved)
+    symlinkSync(moved, path.join(root, 'docs'), 'junction')
+
+    expect((await cli(['--fix'], {cwd: root})).code).toBe(1)
+
+    expect(readFileSync(path.join(moved, 'a.md'), 'utf8')).toBe(text)
   })
 
   it('writes files only when they change', async () => {

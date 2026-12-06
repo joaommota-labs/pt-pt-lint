@@ -1,4 +1,4 @@
-import {readFileSync, writeFileSync} from 'node:fs'
+import {readFileSync, realpathSync, writeFileSync} from 'node:fs'
 import path from 'node:path'
 import {loadConfig} from './config.mjs'
 import {listFiles} from './files.mjs'
@@ -51,6 +51,12 @@ function parse(argv) {
     else options.paths.push(arg)
   }
   return options
+}
+
+/** Whether `file`, relative to `cwd`, is a symlink or sits in a linked folder. */
+function isThroughLink(cwd, file) {
+  const root = realpathSync(cwd)
+  return realpathSync(path.join(root, file)) !== path.join(root, file)
 }
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
@@ -140,10 +146,13 @@ export async function run(argv, io) {
       )
       return 2
     }
-    for (const file of files) {
+    // --fix never writes through a link: the target may sit outside the repository. Linked files
+    // come last, so that a target inside it is already fixed when its link is checked.
+    const linked = new Set(options.fix ? files.filter(file => isThroughLink(cwd, file)) : [])
+    for (const file of [...files.filter(file => !linked.has(file)), ...linked]) {
       const absolute = path.join(cwd, file)
       let text = readFileSync(absolute, 'utf8')
-      if (options.fix) {
+      if (options.fix && !linked.has(file)) {
         const result = fixText(text, {path: file, config})
         if (result.fixed > 0) {
           writeFileSync(absolute, result.text)
@@ -151,7 +160,13 @@ export async function run(argv, io) {
           text = result.text
         }
       }
-      for (const f of lintText(text, {path: file, config})) results.push({file, ...f})
+      const found = lintText(text, {path: file, config})
+      if (linked.has(file) && found.some(f => f.fixable)) {
+        writeErr(
+          `pt-pt-lint: ${file}: o --fix não escreve através de ligações simbólicas. Corrige o destino.\n`,
+        )
+      }
+      for (const f of found) results.push({file, ...f})
     }
   }
   report(results, format, fixed, writeOut)

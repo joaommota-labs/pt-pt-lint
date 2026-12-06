@@ -33,6 +33,20 @@ function isMinified(text) {
   return text.length > 20_000 && text.length / text.split('\n').length > 300
 }
 
+/** Whether the name of a file, relative to `root`, is one to check: supported and not ignored. */
+export function isCheckedPath(root, file, config) {
+  const ext = file.slice(file.lastIndexOf('.') + 1).toLowerCase()
+  if (!SUPPORTED_EXTENSIONS.has(ext)) return false
+  if (DEFAULT_IGNORE.some(glob => matchesGlob(file, glob))) return false
+  const fromConfig = path.relative(config.root ?? root, path.join(root, file)).replace(/\\/g, '/')
+  return !config.ignore.some(glob => matchesGlob(fromConfig, glob))
+}
+
+/** Whether the content of a file is text to check: not too large, binary or minified. */
+export function isCheckedText(text) {
+  return Buffer.byteLength(text) <= MAX_BYTES && !text.includes('\0') && !isMinified(text)
+}
+
 function walk(root, relative, out) {
   const absolute = path.join(root, relative)
   if (!existsSync(absolute)) return
@@ -102,16 +116,11 @@ export function listFiles(root, paths, config, options = {}) {
     for (const target of paths.length > 0 ? paths : ['']) walk(root, target, files)
   }
   for (const reason of unmatched) options.onUnmatched?.(reason)
-  const configRoot = config.root ?? root
   return files.filter(file => {
-    const ext = file.slice(file.lastIndexOf('.') + 1).toLowerCase()
-    if (!SUPPORTED_EXTENSIONS.has(ext)) return false
-    if (DEFAULT_IGNORE.some(glob => matchesGlob(file, glob))) return false
-    const fromConfig = path.relative(configRoot, path.join(root, file)).replace(/\\/g, '/')
-    if (config.ignore.some(glob => matchesGlob(fromConfig, glob))) return false
+    if (!isCheckedPath(root, file, config)) return false
     const absolute = path.join(root, file)
+    // The size first: no reason to read a file that is too large.
     if (!existsSync(absolute) || statSync(absolute).size > MAX_BYTES) return false
-    const text = readFileSync(absolute, 'utf8')
-    return !text.includes('\0') && !isMinified(text)
+    return isCheckedText(readFileSync(absolute, 'utf8'))
   })
 }

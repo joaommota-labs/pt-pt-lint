@@ -1,7 +1,8 @@
 // pt-pt-lint-disable-file: fixtures quote Brazilian forms on purpose.
 import {spawnSync} from 'node:child_process'
-import {readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {chmodSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import path from 'node:path'
+import {fileURLToPath} from 'node:url'
 import {afterEach, describe, expect, it} from 'vitest'
 import {fixStaged} from './staged.mjs'
 import {collector, tempTree} from './test-helpers.mjs'
@@ -40,6 +41,11 @@ function io(cwd) {
   }
 }
 
+const identity = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com']
+const unsigned = ['-c', 'commit.gpgsign=false']
+const noHooks = ['-c', 'core.hooksPath=no-hooks']
+const hookScript = fileURLToPath(new URL('../.lefthook/pre-commit/pt-pt-lint.mjs', import.meta.url))
+
 describe('fixStaged', () => {
   it('does nothing without staged files', async () => {
     const {root} = repo({'a.md': 'O usuário não abriu.\n'})
@@ -57,8 +63,11 @@ describe('fixStaged', () => {
     })
     git('add', 'fixed.md', 'partly staged.md', 'clean.md')
     writeFileSync(path.join(root, 'partly staged.md'), 'O usuário não abriu.\n\nPor acabar.\n')
+    const streams = io(root)
 
-    expect(await fixStaged(io(root))).toBe(0)
+    // The commit would still take the old text of the partly staged file.
+    expect(await fixStaged(streams)).toBe(1)
+    expect(streams.out.text()).toContain('partly staged.md: o texto em stage')
 
     expect(read('fixed.md')).toBe('O utilizador não abriu.\n')
     expect(git('show', ':fixed.md')).toBe('O utilizador não abriu.\n')
@@ -80,9 +89,7 @@ describe('fixStaged', () => {
       'a[bc].md': 'O usuário não abriu.\n',
     })
     git('add', 'ab.md')
-    const identity = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com']
-    const bare = ['-c', 'core.hooksPath=no-hooks', '-c', 'commit.gpgsign=false']
-    git(...identity, ...bare, 'commit', '-qm', 'base')
+    git(...identity, ...unsigned, ...noHooks, 'commit', '-qm', 'base')
     git('--literal-pathspecs', 'add', 'a[bc].md')
     writeFileSync(path.join(root, 'ab.md'), 'O usuário não abriu.\n\nPor acabar.\n')
 
@@ -102,6 +109,80 @@ describe('fixStaged', () => {
     expect(git('show', ':-notas.md')).toBe('O utilizador não abriu.\n')
   })
 
+  it('accepts a partly staged file whose staged text is clean', async () => {
+    const {root, git} = repo({'a.md': 'Não há nada.\n', 'b.md': 'O usuário não abriu.\n'})
+    writeFileSync(path.join(root, '.pt-pt-lint.json'), '{"ignore": ["b.md"]}')
+    git('add', 'a.md', 'b.md')
+    writeFileSync(path.join(root, 'a.md'), 'Não há nada.\n\nO usuário não abriu.\n')
+    writeFileSync(path.join(root, 'b.md'), 'O usuário não abriu.\n\nPor acabar.\n')
+
+    expect(await fixStaged(io(root))).toBe(0)
+
+    expect(git('show', ':a.md')).toBe('Não há nada.\n')
+  })
+
+  it('checks the staged text whatever happened to the file since', async () => {
+    const text = 'O usuário não abriu.\n'
+    const {root, git} = repo({'gone.md': text, 'big.md': text})
+    git('add', 'gone.md', 'big.md')
+    rmSync(path.join(root, 'gone.md'))
+    writeFileSync(path.join(root, 'big.md'), 'Não há nada.\n'.repeat(100_000))
+    const streams = io(root)
+
+    expect(await fixStaged(streams)).toBe(1)
+
+    expect(streams.out.text()).toContain('gone.md: o texto em stage')
+    expect(streams.out.text()).toContain('big.md: o texto em stage')
+  })
+
+  it('leaves staged symlinks alone and fixes a symlink that became a file', async () => {
+    const {root, git, read} = repo({'link.md': 'O usuário não abriu.', 'was-link.md': 'x'})
+    git('config', 'core.symlinks', 'false')
+    const asLink = file => {
+      const blob = git('hash-object', '-w', file).trim()
+      git('update-index', '--add', '--cacheinfo', `120000,${blob},${file}`)
+    }
+    asLink('was-link.md')
+    git(...identity, ...unsigned, ...noHooks, 'commit', '-qm', 'base')
+    asLink('link.md')
+    writeFileSync(path.join(root, 'was-link.md'), 'O usuário não abriu.\n')
+    const blob = git('hash-object', '-w', 'was-link.md').trim()
+    git('update-index', '--cacheinfo', `100644,${blob},was-link.md`)
+
+    expect(await fixStaged(io(root))).toBe(0)
+
+    expect(read('link.md')).toBe('O usuário não abriu.')
+    expect(git('show', ':was-link.md')).toBe('O utilizador não abriu.\n')
+  })
+
+  // `git commit <file>` runs the hook on a temporary index, so staging there would leave the
+  // real index with the old text. Real Git, Node and hook processes: slow on a busy machine.
+  it('stops a commit of named files after fixing it', {timeout: 60_000}, () => {
+    const {root, git, read} = repo({'a.md': 'Não há nada.\n'})
+    git('add', 'a.md')
+    git(...identity, ...unsigned, ...noHooks, 'commit', '-qm', 'base')
+    git('config', 'core.hooksPath', '.git/hooks')
+    const hook = path.join(root, '.git/hooks/pre-commit')
+    writeFileSync(hook, `#!/bin/sh\nexec node "${hookScript.replaceAll('\\', '/')}"\n`)
+    chmodSync(hook, 0o755)
+    writeFileSync(path.join(root, 'a.md'), 'O usuário não abriu.\n')
+    const commit = () =>
+      spawnSync('git', [...identity, ...unsigned, 'commit', '-qm', 'next', '--', 'a.md'], {
+        cwd: root,
+        encoding: 'utf8',
+      })
+
+    const first = commit()
+    expect(first.status).toBe(1)
+    expect(first.stdout + first.stderr).toContain('repete o commit')
+    expect(read('a.md')).toBe('O utilizador não abriu.\n')
+    expect(git('show', 'HEAD:a.md')).toBe('Não há nada.\n')
+
+    expect(commit().status).toBe(0)
+    expect(git('show', 'HEAD:a.md')).toBe('O utilizador não abriu.\n')
+    expect(git('status', '--porcelain', '--untracked-files=no')).toBe('')
+  })
+
   it('returns the exit code of the check', async () => {
     const {root, git} = repo({'a.md': 'Não abriu a tela.\n', 'b.md': 'Abra o arquivo.\n'})
     git('add', 'a.md')
@@ -109,6 +190,28 @@ describe('fixStaged', () => {
     git('add', 'b.md')
     const run = async argv => (argv.includes('b.md') ? 1 : 0)
     expect(await fixStaged(io(root), {run})).toBe(1)
+  })
+
+  it('stages nothing after a usage or config error, or on a temporary index', async () => {
+    const calls = []
+    let ran = false
+    const git = args => {
+      calls.push(args)
+      if (args.includes('--cached')) return ':100644 100644 a b M\0a.md\0'
+      return ran ? 'a.md\0' : ''
+    }
+    const run = code => async () => {
+      ran = true
+      return code
+    }
+    expect(await fixStaged(io('.'), {git, run: run(2)})).toBe(2)
+
+    ran = false
+    const streams = {...io('.'), env: {GIT_INDEX_FILE: 'C:\\repo\\.git\\next-index-42.lock'}}
+    expect(await fixStaged(streams, {git, run: run(0)})).toBe(1)
+
+    expect(streams.out.text()).toContain('repete o commit')
+    expect(calls.filter(args => args.includes('add'))).toEqual([])
   })
 
   it('never passes the file list to git as arguments, however many files are staged', async () => {
@@ -124,10 +227,12 @@ describe('fixStaged', () => {
     const git = (args, input) => {
       calls.push({args, input})
       if (args.includes('add')) return ''
-      const names = args.includes('--cached')
-        ? staged
-        : // Unstaged changes: one from before, one outside the commit and, after the fix, the fixed ones.
-          [alreadyUnstaged, 'not-staged.md', ...(ran ? fixedByRun : [])]
+      if (args.includes('cat-file')) return 'Não há nada.\n'
+      if (args.includes('--cached')) {
+        return staged.map(name => `:100644 100644 a b M\0${name}\0`).join('')
+      }
+      // Unstaged changes: one from before, one outside the commit and, after the fix, the fixed ones.
+      const names = [alreadyUnstaged, 'not-staged.md', ...(ran ? fixedByRun : [])]
       return names.map(name => `${name}\0`).join('')
     }
     const run = async argv => {
@@ -139,7 +244,13 @@ describe('fixStaged', () => {
 
     expect(ran).toEqual(['--fix', '--', ...staged])
     for (const call of calls) expect(commandLineLength(call.args)).toBeLessThan(200)
-    expect(calls.map(call => call.args[0])).toEqual(['diff', 'diff', 'diff', '--literal-pathspecs'])
+    expect(calls.map(call => call.args[0])).toEqual([
+      'diff',
+      'diff',
+      'diff',
+      '--literal-pathspecs',
+      'cat-file',
+    ])
     expect(calls[3]).toEqual({
       args: ['--literal-pathspecs', 'add', '--pathspec-from-file=-', '--pathspec-file-nul'],
       input: `${fixedByRun[0]}\0${fixedByRun[1]}\0`,
